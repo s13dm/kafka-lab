@@ -12,6 +12,7 @@ docker compose up -d     # Kafka 3.8(KRaft) + Kafka UI (http://localhost:8989)
 mvn spring-boot:run      # http://localhost:8080
 mvn test                 # EmbeddedKafka 사용, Docker 불필요
 ```
+Maven 미설치 시 Maven Wrapper 사용 (JDK 21 만 필요): Windows `.\mvnw.cmd spring-boot:run`, Mac/Linux `./mvnw spring-boot:run`
 - 결과 확인: `GET /api/events` (프로듀서/컨슈머 동작 로그, 최근 100건)
 - 환경변수 `KAFKA_BOOTSTRAP` 으로 브로커 주소 변경 가능 (기본 `localhost:9092`)
 

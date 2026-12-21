@@ -240,7 +240,8 @@
   <div class="card"><h3>1. 실행</h3>
 <pre>docker compose up -d          # Kafka + Kafka UI(8989)
 mvn spring-boot:run           # 앱 실행 (8080)
-mvn test                      # Docker 없이 테스트(EmbeddedKafka)</pre></div>
+mvn test                      # Docker 없이 테스트(EmbeddedKafka)
+# Maven 미설치(Windows)라면 mvn 대신:  .\mvnw.cmd spring-boot:run   (JDK 21 필요)</pre></div>
   <div class="card"><h3>2. 기본 메시지 (STEP 1·3)</h3>
 <pre>curl -X POST "localhost:8080/api/basic?key=k1&amp;message=hello"
 curl localhost:8080/api/events   # group-a, group-b 둘 다 받았는지 확인</pre></div>
@@ -299,6 +300,10 @@ const STEPS = [
   {t:"STEP 8. Kafka Streams 맛보기", d:"집계/윈도우", s:"todo"},
 ];
 const CHANGES = [
+  {date:"2026-12-21", title:"Maven Wrapper 추가", items:[
+    ["add","mvnw / mvnw.cmd : Maven 미설치 환경(Windows)에서도 .\\mvnw.cmd 로 실행 가능"],
+    ["doc","README / HANDOVER / 현황판 실습 탭에 mvnw 사용법 추가"],
+  ]},
   {date:"2026-12-21", title:"STEP 5~7 추가 (트랜잭션 · 수동 커밋/배치 · 논블로킹 재시도)", items:[
     ["add","tx/ : TransferService(트랜잭션 프로듀서), TransferConsumer(read_committed vs read_uncommitted 비교)"],
     ["add","manual/ : ManualAckConsumer(ack/nack), BatchConsumer(List 수신)"],
