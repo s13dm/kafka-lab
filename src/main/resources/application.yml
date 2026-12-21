@@ -1,0 +1,23 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: kafka-lab
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all            # 모든 ISR 복제 확인 후 성공 (유실 방지)
+      properties:
+        enable.idempotence: true   # 재시도 시 중복 방지
+    consumer:
+      group-id: lab-default
+      auto-offset-reset: earliest  # 오프셋이 없으면 처음부터 읽기
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
+        spring.json.trusted.packages: com.example.kafkalab.*
+        spring.json.value.default.type: com.example.kafkalab.order.Order
