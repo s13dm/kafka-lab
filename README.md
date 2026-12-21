@@ -16,3 +16,6 @@ mvn test                 # EmbeddedKafka 로 Docker 없이 검증
 | 2 | JSON 메시지 + key 파티셔닝 |
 | 3 | Consumer Group |
 | 4 | 재시도 + Dead Letter Topic |
+| 5 | 트랜잭션 프로듀서 / read_committed |
+| 6 | 수동 커밋(ack/nack) · 배치 리스너 |
+| 7 | 논블로킹 재시도 (@RetryableTopic) |
