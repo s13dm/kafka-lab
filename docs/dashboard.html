@@ -61,7 +61,7 @@
         <tr><td>언어/프레임워크</td><td>Java 21 · Spring Boot 3.3.5</td></tr>
         <tr><td>빌드</td><td>Maven</td></tr>
         <tr><td>브로커</td><td>Kafka 3.8 (KRaft, docker-compose)</td></tr>
-        <tr><td>테스트</td><td>EmbeddedKafka (Docker 불필요) — 3개 통과</td></tr>
+        <tr><td>테스트</td><td>EmbeddedKafka (Docker 불필요) — 7개 통과</td></tr>
       </table></div>
     <div class="card"><h3>🧾 토픽</h3>
       <table>
@@ -69,6 +69,9 @@
         <tr><td><code>lab.basic</code></td><td>3</td><td>문자열 / 컨슈머 그룹 실습</td></tr>
         <tr><td><code>lab.order</code></td><td>3</td><td>JSON 주문 / key 파티셔닝</td></tr>
         <tr><td><code>lab.order.DLT</code></td><td>1</td><td>최종 실패 메시지 보관</td></tr>
+        <tr><td><code>lab.tx</code></td><td>1</td><td>트랜잭션 송금 이벤트</td></tr>
+        <tr><td><code>lab.manual</code> / <code>lab.batch</code></td><td>1</td><td>수동 커밋 / 배치 수신</td></tr>
+        <tr><td><code>lab.retry</code> (+ -retry-N, -dlt)</td><td>1</td><td>논블로킹 재시도</td></tr>
       </table></div>
   </div>
 </section>
@@ -145,6 +148,65 @@
   <text x="220" y="80" text-anchor="middle">① poll</text><text x="475" y="105" text-anchor="middle" fill="#d6453d">② 예외 발생</text>
   <text x="475" y="130" text-anchor="middle">③ 1초 후 재시도 (최대 2회)</text><text x="475" y="155" text-anchor="middle" fill="#d6453d">④ 계속 실패</text><text x="740" y="185" text-anchor="middle" fill="#d6453d">⑤ DLT 로 발행</text>
 </svg></div>
+
+  <div class="card"><h3>STEP 5. 트랜잭션 — 롤백된 메시지는 read_committed 에게 안 보인다</h3>
+<svg viewBox="0 0 1000 300" font-family="sans-serif" font-size="13">
+  <defs><marker id="d" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9z" fill="#667085"/></marker></defs>
+  <rect x="20" y="30" width="170" height="70" rx="10" fill="#e7efff" stroke="#2f6fed"/><text x="105" y="58" text-anchor="middle" font-weight="700">TransferService</text><text x="105" y="78" text-anchor="middle" fill="#667085">executeInTransaction</text>
+  <rect x="20" y="170" width="170" height="70" rx="10" fill="#e7efff" stroke="#2f6fed"/><text x="105" y="198" text-anchor="middle" font-weight="700">TransferService</text><text x="105" y="218" text-anchor="middle" fill="#667085">fail=true</text>
+  <rect x="330" y="20" width="330" height="260" rx="12" fill="#fff8e8" stroke="#d98a00"/><text x="495" y="42" text-anchor="middle" font-weight="700" fill="#d98a00">lab.tx (파티션 로그)</text>
+  <g font-size="12"><rect x="345" y="55" width="70" height="30" fill="#ffe9b3" stroke="#d98a00"/><text x="380" y="75" text-anchor="middle">WITHDRAW</text>
+  <rect x="420" y="55" width="70" height="30" fill="#ffe9b3" stroke="#d98a00"/><text x="455" y="75" text-anchor="middle">DEPOSIT</text>
+  <rect x="495" y="55" width="70" height="30" fill="#cfeedd" stroke="#12a150"/><text x="530" y="75" text-anchor="middle">COMMIT ✓</text>
+  <text x="345" y="110" fill="#12a150">t-ok : 출금+입금 → 커밋</text>
+  <rect x="345" y="170" width="70" height="30" fill="#fde0de" stroke="#d6453d"/><text x="380" y="190" text-anchor="middle">WITHDRAW</text>
+  <rect x="420" y="170" width="70" height="30" fill="#fde0de" stroke="#d6453d"/><text x="455" y="190" text-anchor="middle">ABORT ✗</text>
+  <text x="345" y="225" fill="#d6453d">t-fail : 출금 후 예외 → 롤백</text></g>
+  <rect x="760" y="30" width="220" height="70" rx="10" fill="#e3f6ec" stroke="#12a150"/><text x="870" y="58" text-anchor="middle" font-weight="700">tx-committed</text><text x="870" y="78" text-anchor="middle" fill="#667085">read_committed: t-ok 만 수신</text>
+  <rect x="760" y="170" width="220" height="70" rx="10" fill="#fff3d6" stroke="#d98a00"/><text x="870" y="198" text-anchor="middle" font-weight="700">tx-uncommitted</text><text x="870" y="218" text-anchor="middle" fill="#667085">read_uncommitted: abort 분도 수신</text>
+  <g stroke="#667085" stroke-width="1.6" fill="none" marker-end="url(#d)"><path d="M190,65 H328"/><path d="M190,205 H328" stroke="#d6453d"/><path d="M660,65 H758"/><path d="M660,200 H758"/></g>
+</svg>
+    <div class="tip">트랜잭션 프로듀서는 <code>transactionIdPrefix</code> 지정 + <code>acks=all</code> + 멱등성 필요. 컨슈머는 <code>isolation.level=read_committed</code> 를 줘야 롤백이 반영된다 (기본값은 read_uncommitted).</div>
+  </div>
+
+  <div class="card"><h3>STEP 6. 수동 커밋(ack/nack) · 배치 리스너</h3>
+<svg viewBox="0 0 1000 220" font-family="sans-serif" font-size="13">
+  <defs><marker id="e" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9z" fill="#667085"/></marker></defs>
+  <text x="20" y="20" font-weight="700">수동 커밋</text>
+  <rect x="20" y="35" width="120" height="40" rx="8" fill="#ffe9b3" stroke="#d98a00"/><text x="80" y="60" text-anchor="middle">lab.manual</text>
+  <rect x="230" y="35" width="150" height="40" rx="8" fill="#e3f6ec" stroke="#12a150"/><text x="305" y="60" text-anchor="middle">ManualAckConsumer</text>
+  <rect x="470" y="20" width="150" height="30" rx="8" fill="#cfeedd" stroke="#12a150"/><text x="545" y="40" text-anchor="middle">ack() → 오프셋 커밋</text>
+  <rect x="470" y="62" width="150" height="30" rx="8" fill="#fde0de" stroke="#d6453d"/><text x="545" y="82" text-anchor="middle">nack(0.5s) → 재전달</text>
+  <g stroke="#667085" marker-end="url(#e)" fill="none"><path d="M140,55 H228"/><path d="M380,50 L468,37"/><path d="M380,62 L468,77" stroke="#d6453d"/></g>
+  <text x="680" y="42" fill="#667085">처리 끝난 뒤에만 커밋 →</text><text x="680" y="60" fill="#667085">죽어도 유실 없음 (at-least-once)</text>
+  <text x="20" y="135" font-weight="700">배치 리스너</text>
+  <rect x="20" y="150" width="120" height="40" rx="8" fill="#ffe9b3" stroke="#d98a00"/><text x="80" y="175" text-anchor="middle">lab.batch</text>
+  <g fill="#ffe9b3" stroke="#d98a00"><rect x="190" y="152" width="30" height="36"/><rect x="224" y="152" width="30" height="36"/><rect x="258" y="152" width="30" height="36"/><rect x="292" y="152" width="30" height="36"/></g>
+  <text x="256" y="145" text-anchor="middle" fill="#667085" font-size="11">poll() 1회</text>
+  <rect x="400" y="150" width="200" height="40" rx="8" fill="#e3f6ec" stroke="#12a150"/><text x="500" y="175" text-anchor="middle">consume(List&lt;Record&gt;)</text>
+  <g stroke="#667085" marker-end="url(#e)" fill="none"><path d="M140,170 H188"/><path d="M324,170 H398"/></g>
+  <text x="680" y="165" fill="#667085">레코드를 묶어 한 번에 처리 →</text><text x="680" y="183" fill="#667085">DB bulk insert 등 처리량 향상</text>
+</svg></div>
+
+  <div class="card"><h3>STEP 7. 블로킹 재시도(STEP 4) vs 논블로킹 재시도(@RetryableTopic)</h3>
+<svg viewBox="0 0 1000 260" font-family="sans-serif" font-size="13">
+  <defs><marker id="f" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9z" fill="#667085"/></marker></defs>
+  <text x="20" y="20" font-weight="700">STEP 4 (블로킹): 실패 메시지가 파티션을 붙잡고 재시도 → 뒤 메시지 대기</text>
+  <g font-size="12"><rect x="20" y="32" width="80" height="30" fill="#fde0de" stroke="#d6453d"/><text x="60" y="52" text-anchor="middle">fail (1~3회)</text>
+  <rect x="105" y="32" width="60" height="30" fill="#eef0f5" stroke="#c9ceda"/><text x="135" y="52" text-anchor="middle">msg2 ⏳</text>
+  <rect x="170" y="32" width="60" height="30" fill="#eef0f5" stroke="#c9ceda"/><text x="200" y="52" text-anchor="middle">msg3 ⏳</text></g>
+  <text x="20" y="105" font-weight="700">STEP 7 (논블로킹): 실패 메시지는 retry 토픽으로 보내고 원 토픽은 계속 진행</text>
+  <g font-size="12">
+  <rect x="20" y="120" width="110" height="34" rx="6" fill="#ffe9b3" stroke="#d98a00"/><text x="75" y="142" text-anchor="middle">lab.retry</text>
+  <rect x="210" y="120" width="130" height="34" rx="6" fill="#fff3d6" stroke="#d98a00"/><text x="275" y="142" text-anchor="middle">lab.retry-retry-0</text>
+  <rect x="420" y="120" width="130" height="34" rx="6" fill="#fff3d6" stroke="#d98a00"/><text x="485" y="142" text-anchor="middle">lab.retry-retry-1</text>
+  <rect x="630" y="120" width="120" height="34" rx="6" fill="#fde0de" stroke="#d6453d"/><text x="690" y="142" text-anchor="middle">lab.retry-dlt</text>
+  <rect x="820" y="120" width="150" height="34" rx="6" fill="#fde0de" stroke="#d6453d"/><text x="895" y="142" text-anchor="middle">@DltHandler</text></g>
+  <g stroke="#d6453d" marker-end="url(#f)" fill="none"><path d="M130,137 H208"/><path d="M340,137 H418"/><path d="M550,137 H628"/><path d="M750,137 H818"/></g>
+  <text x="170" y="170" text-anchor="middle" fill="#d6453d" font-size="11">1회 실패</text><text x="380" y="170" text-anchor="middle" fill="#d6453d" font-size="11">+1초 후 2회 실패</text><text x="590" y="170" text-anchor="middle" fill="#d6453d" font-size="11">+1초 후 3회 실패</text>
+  <text x="20" y="215" fill="#667085">※ 정상 메시지(good-one)는 실패 메시지를 기다리지 않고 바로 처리된다.</text>
+  <text x="20" y="237" fill="#667085">※ 단점: 같은 key 메시지의 순서가 뒤바뀔 수 있다 → 순서가 중요하면 블로킹 재시도를 쓴다.</text>
+</svg></div>
 </section>
 
 <!-- ============ 핵심 요약 ============ -->
@@ -156,6 +218,10 @@
     <div class="card"><h3>Consumer Group</h3><p>같은 groupId 끼리 파티션을 분배. 다른 그룹은 독립 구독. 멤버 변동 시 <b>리밸런싱</b>.</p></div>
     <div class="card"><h3>acks / idempotence</h3><p><code>acks=all</code>: ISR 전체 확인. <code>enable.idempotence</code>: 재시도 중복 방지. 유실·중복 방지의 기본기.</p></div>
     <div class="card"><h3>DLT</h3><p>재시도해도 처리 못하는 "독약 메시지"를 별도 토픽으로 빼서 컨슈머가 멈추지 않게 한다.</p></div>
+    <div class="card"><h3>Transaction</h3><p>여러 메시지를 원자적으로 발행. 롤백된 메시지는 <code>read_committed</code> 컨슈머에게 숨겨짐. (Exactly-once 의 기반)</p></div>
+    <div class="card"><h3>Manual Ack</h3><p>처리 완료 후 직접 커밋 → 유실 방지(at-least-once). <code>nack</code> 은 커밋 없이 재전달 요청.</p></div>
+    <div class="card"><h3>Batch Listener</h3><p>poll 한 번의 결과를 List 로 처리. 처리량↑, 대신 일부 실패 시 처리 단위가 커진다.</p></div>
+    <div class="card"><h3>@RetryableTopic</h3><p>실패 메시지를 retry 토픽으로 넘겨 <b>원 토픽을 막지 않고</b> 재시도. 최종 실패는 DLT. 순서 보장은 포기.</p></div>
   </div>
   <div class="card"><h3>코드 ↔ 개념 매핑</h3>
     <table><tr><th>개념</th><th>위치</th></tr>
@@ -163,7 +229,10 @@
       <tr><td>프로듀서</td><td><code>basic/BasicProducer</code>, <code>order/OrderProducer</code> — KafkaTemplate</td></tr>
       <tr><td>컨슈머</td><td><code>@KafkaListener</code> — <code>BasicConsumer</code>, <code>OrderConsumer</code></td></tr>
       <tr><td>직렬화</td><td><code>application.yml</code> — Json(De)Serializer, ErrorHandlingDeserializer</td></tr>
-      <tr><td>재시도/DLT</td><td><code>KafkaConfig.errorHandler</code></td></tr></table></div>
+      <tr><td>재시도/DLT</td><td><code>KafkaConfig.errorHandler</code></td></tr>
+      <tr><td>트랜잭션</td><td><code>KafkaConfig.txKafkaTemplate</code>, <code>tx/TransferService</code></td></tr>
+      <tr><td>수동 커밋 / 배치</td><td><code>KafkaConfig.manualAckFactory·batchFactory</code>, <code>manual/</code></td></tr>
+      <tr><td>논블로킹 재시도</td><td><code>retry/RetryConsumer</code> (@RetryableTopic)</td></tr></table></div>
 </section>
 
 <!-- ============ 실습 ============ -->
@@ -184,10 +253,27 @@ curl localhost:8080/api/events   # 모두 같은 partition 인지 확인</pre></
 <pre>curl -X POST localhost:8080/api/orders -H 'Content-Type: application/json' \
   -d '{"orderId":"bad","customerId":"c2","amount":-1}'
 curl localhost:8080/api/events   # RETRY ×3 → DLT 확인</pre></div>
+  <div class="card"><h3>5. 트랜잭션 (STEP 5)</h3>
+<pre>curl -X POST "localhost:8080/api/tx?id=t1&amp;fail=false"
+curl -X POST "localhost:8080/api/tx?id=t2&amp;fail=true"
+curl localhost:8080/api/events
+# t2: [tx-uncommitted] 에는 WITHDRAW 가 보이고 [tx-committed] 에는 없음</pre></div>
+  <div class="card"><h3>6. 수동 커밋 · 배치 (STEP 6)</h3>
+<pre>curl -X POST "localhost:8080/api/manual?message=nack-me"   # NACK → 0.5초 뒤 ACKED
+curl -X POST "localhost:8080/api/batch?count=30"           # BATCH size=N 로그 확인
+curl localhost:8080/api/events</pre></div>
+  <div class="card"><h3>7. 논블로킹 재시도 (STEP 7)</h3>
+<pre>curl -X POST "localhost:8080/api/retry?message=fail-me"
+curl -X POST "localhost:8080/api/retry?message=good-one"   # 실패 메시지를 안 기다리고 바로 성공
+curl localhost:8080/api/events   # RETRY_TRY ×3 → RETRY_DLT
+# Kafka UI(8989)에서 lab.retry-retry-0 / -1 / -dlt 토픽 확인</pre></div>
   <div class="card"><h3>🎯 직접 해볼 과제</h3>
     <ul><li>앱을 2개 띄워(<code>--server.port=8081</code>) group-a 리밸런싱 관찰</li>
     <li>key 없이 보냈을 때 파티션 분포 vs key 있을 때 비교</li>
     <li><code>FixedBackOff</code> → <code>ExponentialBackOff</code> 로 바꿔보기</li>
+    <li>tx 컨슈머의 <code>isolation.level</code> 을 바꿔가며 abort 메시지 노출 여부 비교</li>
+    <li><code>ack.acknowledge()</code> 를 빼고 앱을 재시작해 같은 메시지가 다시 오는지 확인</li>
+    <li><code>@RetryableTopic</code> 에 <code>exclude</code>/<code>include</code> 로 특정 예외는 재시도 없이 바로 DLT 로</li>
     <li>consumer 를 잠시 끄고 메시지를 쌓은 뒤 켜서 lag 확인 (Kafka UI)</li></ul></div>
 </section>
 
@@ -207,12 +293,21 @@ const STEPS = [
   {t:"STEP 2. JSON 메시지 + Key 파티셔닝", d:"Order 객체 직렬화, customerId key → 같은 파티션", s:"done"},
   {t:"STEP 3. Consumer Group", d:"group-a(동시성 3) vs group-b 비교", s:"done"},
   {t:"STEP 4. 에러 처리 · 재시도 · DLT", d:"DefaultErrorHandler + DeadLetterPublishingRecoverer", s:"done"},
-  {t:"STEP 5. 트랜잭션 / Exactly-once", d:"transactional producer, read_committed", s:"todo"},
-  {t:"STEP 6. 수동 커밋 & 배치 리스너", d:"AckMode.MANUAL, batch consume", s:"todo"},
-  {t:"STEP 7. 재시도 토픽 (@RetryableTopic)", d:"논블로킹 재시도", s:"todo"},
+  {t:"STEP 5. 트랜잭션 / read_committed", d:"transactional producer, 롤백 시 컨슈머에게 안 보임", s:"done"},
+  {t:"STEP 6. 수동 커밋 & 배치 리스너", d:"AckMode.MANUAL + nack, List 로 배치 수신", s:"done"},
+  {t:"STEP 7. 재시도 토픽 (@RetryableTopic)", d:"논블로킹 재시도 → retry 토픽 → DLT", s:"done"},
   {t:"STEP 8. Kafka Streams 맛보기", d:"집계/윈도우", s:"todo"},
 ];
 const CHANGES = [
+  {date:"2026-12-21", title:"STEP 5~7 추가 (트랜잭션 · 수동 커밋/배치 · 논블로킹 재시도)", items:[
+    ["add","tx/ : TransferService(트랜잭션 프로듀서), TransferConsumer(read_committed vs read_uncommitted 비교)"],
+    ["add","manual/ : ManualAckConsumer(ack/nack), BatchConsumer(List 수신)"],
+    ["add","retry/ : RetryConsumer — @RetryableTopic 3회 시도 후 lab.retry-dlt"],
+    ["add","REST: POST /api/tx, /api/manual, /api/batch, /api/retry"],
+    ["chg","KafkaConfig: 프로듀서 팩토리/템플릿 2종(일반 @Primary + txKafkaTemplate), 컨테이너 팩토리 2종(manualAckFactory, batchFactory), 토픽 4개 추가"],
+    ["add","테스트 4종 추가 (총 7개 통과). 트랜잭션 테스트는 EmbeddedKafka 에 transaction.state.log 복제수=1 설정 필요"],
+    ["doc","현황판: 구조도(STEP5~7), 핵심 요약, 실습 명령어 추가"],
+  ]},
   {date:"2026-12-21", title:"프로젝트 최초 생성", items:[
     ["add","Spring Boot 3.3.5 / Java 21 / Maven 프로젝트 골격 (pom.xml)"],
     ["add","docker-compose.yml : Kafka 3.8 KRaft + Kafka UI"],
