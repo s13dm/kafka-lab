@@ -20,3 +20,10 @@ mvn test                 # EmbeddedKafka 로 Docker 없이 검증
 | 5 | 트랜잭션 프로듀서 / read_committed |
 | 6 | 수동 커밋(ack/nack) · 배치 리스너 |
 | 7 | 논블로킹 재시도 (@RetryableTopic) |
+| 8 | 관찰 도구 (/api/admin/*) + 실험 |
+| 9 | 보관 정책 · compaction |
+| 10 | 복제 · ISR (3브로커) |
+| 11 | 스키마 변경 · poison pill |
+| 12~13 | 주문→결제→알림 + Outbox + 멱등 컨슈머 |
+
+📚 단계별 실험 가이드: [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md)

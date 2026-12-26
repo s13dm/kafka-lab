@@ -59,9 +59,10 @@
     <div class="card"><h3>📦 프로젝트 구성</h3>
       <table>
         <tr><td>언어/프레임워크</td><td>Java 21 · Spring Boot 3.3.5</td></tr>
-        <tr><td>빌드</td><td>Maven</td></tr>
+        <tr><td>빌드</td><td>Maven (mvnw 포함)</td></tr>
+        <tr><td>DB</td><td>H2 인메모리 (STEP 12~13) — /h2-console</td></tr>
         <tr><td>브로커</td><td>Kafka 3.8 (KRaft, docker-compose)</td></tr>
-        <tr><td>테스트</td><td>EmbeddedKafka (Docker 불필요) — 7개 통과</td></tr>
+        <tr><td>테스트</td><td>EmbeddedKafka (Docker 불필요) — 14개 통과</td></tr>
       </table></div>
     <div class="card"><h3>🧾 토픽</h3>
       <table>
@@ -72,8 +73,21 @@
         <tr><td><code>lab.tx</code></td><td>1</td><td>트랜잭션 송금 이벤트</td></tr>
         <tr><td><code>lab.manual</code> / <code>lab.batch</code></td><td>1</td><td>수동 커밋 / 배치 수신</td></tr>
         <tr><td><code>lab.retry</code> (+ -retry-N, -dlt)</td><td>1</td><td>논블로킹 재시도</td></tr>
+        <tr><td><code>lab.compact</code></td><td>1</td><td>compaction (key별 최신값)</td></tr>
+        <tr><td><code>lab.retention</code></td><td>1</td><td>60초 보관 후 삭제</td></tr>
+        <tr><td><code>shop.order-placed</code></td><td>3</td><td>주문 생성 이벤트</td></tr>
+        <tr><td><code>shop.payment-result</code></td><td>3</td><td>결제 결과 이벤트</td></tr>
       </table></div>
   </div>
+</section>
+
+<!-- ============ 실험 ============ -->
+<section id="exp">
+  <div class="card"><h3>직접 해본 실험 <span id="expPct" style="color:var(--green)"></span></h3>
+    <div class="bar"><i id="expBar" style="width:0"></i></div>
+    <div class="sub" id="expText" style="margin-top:6px"></div>
+    <div class="tip">코드를 읽는 것보다 <b>움직이는 걸 직접 보는 것</b>이 개념을 오래 기억하게 합니다. 상세 절차는 <code>docs/EXPERIMENTS.md</code>. 체크 상태는 이 브라우저에 저장됩니다.</div></div>
+  <div id="expList"></div>
 </section>
 
 <!-- ============ 아키텍처 ============ -->
@@ -207,6 +221,65 @@
   <text x="20" y="215" fill="#667085">※ 정상 메시지(good-one)는 실패 메시지를 기다리지 않고 바로 처리된다.</text>
   <text x="20" y="237" fill="#667085">※ 단점: 같은 key 메시지의 순서가 뒤바뀔 수 있다 → 순서가 중요하면 블로킹 재시도를 쓴다.</text>
 </svg></div>
+
+  <div class="card"><h3>STEP 9. 보관 정책: delete(retention) vs compact</h3>
+<svg viewBox="0 0 1000 250" font-family="sans-serif" font-size="13">
+  <defs><marker id="g" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9z" fill="#667085"/></marker></defs>
+  <text x="20" y="20" font-weight="700">compact: 같은 key 는 최신 값만 남긴다  (lab.compact)</text>
+  <g font-size="12"><text x="20" y="48" fill="#667085">전</text>
+  <rect x="50" y="32" width="90" height="26" fill="#ffe9b3" stroke="#d98a00"/><text x="95" y="49" text-anchor="middle">u1=v1</text>
+  <rect x="145" y="32" width="90" height="26" fill="#ffe9b3" stroke="#d98a00"/><text x="190" y="49" text-anchor="middle">u2=a</text>
+  <rect x="240" y="32" width="90" height="26" fill="#ffe9b3" stroke="#d98a00"/><text x="285" y="49" text-anchor="middle">u1=v2</text>
+  <rect x="335" y="32" width="90" height="26" fill="#fde0de" stroke="#d6453d"/><text x="380" y="49" text-anchor="middle">u1=null</text>
+  <text x="20" y="108" fill="#667085">후</text>
+  <rect x="145" y="92" width="90" height="26" fill="#cfeedd" stroke="#12a150"/><text x="190" y="109" text-anchor="middle">u2=a</text>
+  <rect x="335" y="92" width="90" height="26" fill="#fde0de" stroke="#d6453d" stroke-dasharray="4 3"/><text x="380" y="109" text-anchor="middle">tombstone</text></g>
+  <path d="M240,66 V86" stroke="#667085" marker-end="url(#g)"/><text x="250" y="80" fill="#667085" font-size="11">cleaner (닫힌 세그먼트만)</text>
+  <text x="520" y="48" fill="#667085">용도: 사용자 프로필 최신 상태, 설정값, 캐시 복구</text>
+  <text x="520" y="68" fill="#667085">null 값(tombstone) = "이 key 삭제" (잠시 후 tombstone 도 제거)</text>
+  <text x="20" y="160" font-weight="700">delete: 시간이 지난 세그먼트를 통째로 삭제  (lab.retention, retention.ms=60초)</text>
+  <g font-size="12"><rect x="50" y="175" width="130" height="30" fill="#eef0f5" stroke="#c9ceda" stroke-dasharray="4 3"/><text x="115" y="195" text-anchor="middle">segment-0 (삭제됨)</text>
+  <rect x="185" y="175" width="120" height="30" fill="#ffe9b3" stroke="#d98a00"/><text x="245" y="195" text-anchor="middle">segment-1</text>
+  <rect x="310" y="175" width="120" height="30" fill="#ffe9b3" stroke="#d98a00"/><text x="370" y="195" text-anchor="middle">active segment</text></g>
+  <text x="520" y="190" fill="#667085">용도: 클릭 로그, 이벤트 스트림 — beginOffset 이 증가하면 삭제된 것</text>
+  <text x="20" y="235" fill="#667085">※ 활성 세그먼트는 compaction/삭제 대상이 아님 → 학습용으로 segment.ms=10초 로 짧게 롤링시켜 둠</text>
+</svg></div>
+
+  <div class="card"><h3>STEP 10. 복제 · ISR · 리더 (3브로커, replicas=3, min.insync=2)</h3>
+<svg viewBox="0 0 1000 250" font-family="sans-serif" font-size="13">
+  <defs><marker id="h" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9z" fill="#667085"/></marker></defs>
+  <rect x="20" y="95" width="110" height="50" rx="8" fill="#e7efff" stroke="#2f6fed"/><text x="75" y="118" text-anchor="middle" font-weight="700">Producer</text><text x="75" y="135" text-anchor="middle" fill="#667085">acks=all</text>
+  <g><rect x="260" y="20" width="200" height="70" rx="10" fill="#fff8e8" stroke="#d98a00" stroke-width="2"/><text x="360" y="45" text-anchor="middle" font-weight="700">Broker 1 — P0 LEADER</text><text x="360" y="68" text-anchor="middle" fill="#667085">쓰기/읽기는 리더만</text>
+  <rect x="260" y="105" width="200" height="60" rx="10" fill="#fff" stroke="#d98a00"/><text x="360" y="130" text-anchor="middle" font-weight="700">Broker 2 — P0 follower</text><text x="360" y="150" text-anchor="middle" fill="#12a150">ISR (복제 따라잡음)</text>
+  <rect x="260" y="180" width="200" height="60" rx="10" fill="#fff" stroke="#d98a00"/><text x="360" y="205" text-anchor="middle" font-weight="700">Broker 3 — P0 follower</text><text x="360" y="225" text-anchor="middle" fill="#12a150">ISR</text></g>
+  <g stroke="#667085" stroke-width="1.6" fill="none" marker-end="url(#h)"><path d="M130,110 L258,60"/><path d="M360,90 V103" stroke="#d98a00"/><path d="M460,70 C500,120 500,190 462,208" stroke="#d98a00"/></g>
+  <text x="520" y="50" font-weight="700">정상</text><text x="520" y="68" fill="#667085">ISR=[1,2,3] → 2개 이상이 받으면 성공 응답</text>
+  <text x="520" y="110" font-weight="700" fill="#d98a00">follower 1대 장애</text><text x="520" y="128" fill="#667085">ISR=[1,2] → 여전히 ≥ min.insync(2) → 전송 계속 성공</text>
+  <text x="520" y="170" font-weight="700" fill="#d6453d">리더 장애</text><text x="520" y="188" fill="#667085">ISR 의 follower 가 새 리더로 선출 → 클라이언트 자동 전환</text>
+  <text x="520" y="228" font-weight="700" fill="#d6453d">2대 장애 (ISR=1 &lt; 2)</text><text x="520" y="246" fill="#667085">acks=all 전송 실패(NotEnoughReplicas): 유실 대신 가용성 포기</text>
+</svg></div>
+
+  <div class="card"><h3>STEP 12~13. 주문 → 결제 → 알림 + Outbox 패턴 + 멱등 컨슈머</h3>
+<svg viewBox="0 0 1000 400" font-family="sans-serif" font-size="13">
+  <defs><marker id="i" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9z" fill="#667085"/></marker></defs>
+  <rect x="10" y="20" width="120" height="50" rx="8" fill="#eef0f5" stroke="#c9ceda"/><text x="70" y="42" text-anchor="middle" font-weight="700">클라이언트</text><text x="70" y="59" text-anchor="middle" fill="#667085" font-size="11">POST /shop/orders</text>
+  <rect x="170" y="10" width="200" height="110" rx="10" fill="#fff" stroke="#2f6fed" stroke-width="2"/><text x="270" y="32" text-anchor="middle" font-weight="700" fill="#2f6fed">ShopService.place()</text><text x="270" y="52" text-anchor="middle" fill="#667085" font-size="12">하나의 DB 트랜잭션</text>
+  <rect x="185" y="62" width="80" height="26" fill="#e7efff" stroke="#2f6fed"/><text x="225" y="79" text-anchor="middle" font-size="12">orders 저장</text><rect x="272" y="62" width="85" height="26" fill="#ffe9b3" stroke="#d98a00"/><text x="314" y="79" text-anchor="middle" font-size="12">outbox 저장</text>
+  <text x="270" y="108" text-anchor="middle" fill="#d6453d" font-size="11">Kafka 직접 호출 없음 (이중 쓰기 회피)</text>
+  <rect x="420" y="30" width="170" height="70" rx="10" fill="#fff8e8" stroke="#d98a00"/><text x="505" y="55" text-anchor="middle" font-weight="700">OutboxPublisher</text><text x="505" y="75" text-anchor="middle" fill="#667085" font-size="12">0.5초마다 미발행 → 발행</text><text x="505" y="91" text-anchor="middle" fill="#667085" font-size="12">at-least-once</text>
+  <rect x="640" y="30" width="150" height="70" rx="10" fill="#fff8e8" stroke="#d98a00" stroke-width="2"/><text x="715" y="60" text-anchor="middle" font-weight="700" fill="#d98a00" font-size="12">shop.order-placed</text><text x="715" y="80" text-anchor="middle" fill="#667085" font-size="12">key = orderId</text>
+  <rect x="820" y="20" width="170" height="90" rx="10" fill="#e3f6ec" stroke="#12a150"/><text x="905" y="42" text-anchor="middle" font-weight="700" font-size="12">결제 (shop-payment)</text><text x="905" y="62" text-anchor="middle" fill="#667085" font-size="11">① eventId 중복 확인</text><text x="905" y="78" text-anchor="middle" fill="#667085" font-size="11">② 한도 판단 ③ outbox 저장</text><text x="905" y="96" text-anchor="middle" fill="#667085" font-size="11">(①~③ 한 트랜잭션)</text>
+  <g stroke="#667085" stroke-width="1.6" fill="none" marker-end="url(#i)"><path d="M130,45 H168"/><path d="M370,65 H418"/><path d="M590,65 H638"/><path d="M790,65 H818"/><path d="M905,110 C905,170 800,170 760,198"/></g>
+  <rect x="640" y="200" width="150" height="70" rx="10" fill="#fff8e8" stroke="#d98a00" stroke-width="2"/><text x="715" y="230" text-anchor="middle" font-weight="700" fill="#d98a00" font-size="12">shop.payment-result</text><text x="715" y="250" text-anchor="middle" fill="#667085" font-size="12">(outbox 로 발행)</text>
+  <rect x="380" y="180" width="200" height="60" rx="10" fill="#e3f6ec" stroke="#12a150"/><text x="480" y="205" text-anchor="middle" font-weight="700" font-size="12">주문 상태 (shop-order)</text><text x="480" y="225" text-anchor="middle" fill="#667085" font-size="11">PLACED → PAID / PAYMENT_FAILED</text>
+  <rect x="380" y="260" width="200" height="60" rx="10" fill="#e3f6ec" stroke="#12a150"/><text x="480" y="285" text-anchor="middle" font-weight="700" font-size="12">알림 (shop-notification)</text><text x="480" y="305" text-anchor="middle" fill="#667085" font-size="11">결제 성공/실패 안내 발송</text>
+  <g stroke="#667085" stroke-width="1.6" fill="none" marker-end="url(#i)"><path d="M640,235 L582,212"/><path d="M640,250 L582,285"/></g>
+  <rect x="20" y="190" width="300" height="130" rx="10" fill="#fde0de" stroke="#d6453d" stroke-dasharray="5 4"/>
+  <text x="170" y="212" text-anchor="middle" font-weight="700" fill="#d6453d">중복 전달이 오면? (resend)</text>
+  <text x="35" y="236" fill="#667085" font-size="12">같은 eventId 이벤트가 다시 도착</text><text x="35" y="256" fill="#667085" font-size="12">→ processed 테이블에 이미 있음</text><text x="35" y="276" fill="#667085" font-size="12">→ DUPLICATE_SKIPPED, 부작용 없음</text><text x="35" y="302" fill="#d6453d" font-size="12">멱등 체크와 업무 처리는 같은 트랜잭션</text>
+  <text x="20" y="372" fill="#667085" font-size="12">※ 이벤트 기록(outbox)이 DB 커밋과 운명을 같이 하므로 "DB 는 저장됐는데 Kafka 는 못 보낸" 불일치가 사라진다.</text>
+  <text x="20" y="392" fill="#667085" font-size="12">※ 대신 Kafka 로 나가는 건 최소 1번(at-least-once)이라 컨슈머가 멱등해야 한다.</text>
+</svg></div>
 </section>
 
 <!-- ============ 핵심 요약 ============ -->
@@ -222,6 +295,12 @@
     <div class="card"><h3>Manual Ack</h3><p>처리 완료 후 직접 커밋 → 유실 방지(at-least-once). <code>nack</code> 은 커밋 없이 재전달 요청.</p></div>
     <div class="card"><h3>Batch Listener</h3><p>poll 한 번의 결과를 List 로 처리. 처리량↑, 대신 일부 실패 시 처리 단위가 커진다.</p></div>
     <div class="card"><h3>@RetryableTopic</h3><p>실패 메시지를 retry 토픽으로 넘겨 <b>원 토픽을 막지 않고</b> 재시도. 최종 실패는 DLT. 순서 보장은 포기.</p></div>
+    <div class="card"><h3>Retention / Compaction</h3><p><code>delete</code>: 시간·크기 지나면 세그먼트 삭제(로그성). <code>compact</code>: key별 최신 값만 유지(상태성). null = tombstone.</p></div>
+    <div class="card"><h3>Replication / ISR</h3><p>파티션은 리더 1 + 팔로워 N. ISR = 따라잡은 복제본. <code>acks=all</code> + <code>min.insync.replicas</code> 로 유실 방지, 부족하면 전송 거부.</p></div>
+    <div class="card"><h3>스키마 호환성</h3><p>필드 추가는 대체로 안전, 누락 필드는 <b>조용히 기본값</b>이 될 수 있음. 실무는 Schema Registry 로 강제.</p></div>
+    <div class="card"><h3>Poison Pill</h3><p>역직렬화조차 못 하는 메시지. 재시도해도 소용없으므로 즉시 DLT 로 보내 컨슈머가 멈추지 않게 한다.</p></div>
+    <div class="card"><h3>Outbox 패턴</h3><p>DB 저장 + Kafka 발행 이중 쓰기 불일치를 피하려 이벤트를 <b>같은 DB 트랜잭션</b>에 기록하고 별도로 발행.</p></div>
+    <div class="card"><h3>멱등 컨슈머</h3><p>Kafka 는 중복 전달 가능(at-least-once). eventId 를 기록해 "이미 처리한 건 건너뛰기". 업무 처리와 같은 트랜잭션에서.</p></div>
   </div>
   <div class="card"><h3>코드 ↔ 개념 매핑</h3>
     <table><tr><th>개념</th><th>위치</th></tr>
@@ -232,7 +311,12 @@
       <tr><td>재시도/DLT</td><td><code>KafkaConfig.errorHandler</code></td></tr>
       <tr><td>트랜잭션</td><td><code>KafkaConfig.txKafkaTemplate</code>, <code>tx/TransferService</code></td></tr>
       <tr><td>수동 커밋 / 배치</td><td><code>KafkaConfig.manualAckFactory·batchFactory</code>, <code>manual/</code></td></tr>
-      <tr><td>논블로킹 재시도</td><td><code>retry/RetryConsumer</code> (@RetryableTopic)</td></tr></table></div>
+      <tr><td>논블로킹 재시도</td><td><code>retry/RetryConsumer</code> (@RetryableTopic)</td></tr>
+      <tr><td>관찰 API</td><td><code>admin/AdminService</code>, <code>LabController</code> (/api/admin/*, /api/send/*)</td></tr>
+      <tr><td>compaction/retention</td><td><code>KafkaConfig.compactTopic·retentionTopic</code></td></tr>
+      <tr><td>복제</td><td><code>docker-compose.cluster.yml</code>, <code>lab.replicas</code></td></tr>
+      <tr><td>poison pill</td><td><code>KafkaConfig.errorHandler</code> (byte[] 템플릿), <code>OrderConsumer.consumeDlt</code></td></tr>
+      <tr><td>Outbox / 멱등</td><td><code>scenario/ShopService</code>, <code>OutboxPublisher</code>, <code>ProcessedEvent</code></td></tr></table></div>
 </section>
 
 <!-- ============ 실습 ============ -->
@@ -268,6 +352,29 @@ curl localhost:8080/api/events</pre></div>
 curl -X POST "localhost:8080/api/retry?message=good-one"   # 실패 메시지를 안 기다리고 바로 성공
 curl localhost:8080/api/events   # RETRY_TRY ×3 → RETRY_DLT
 # Kafka UI(8989)에서 lab.retry-retry-0 / -1 / -dlt 토픽 확인</pre></div>
+  <div class="card"><h3>8. 관찰 도구 (STEP 8)</h3>
+<pre>curl -X POST "localhost:8080/api/send/lab.basic?count=30&amp;keys=0"      # key 없이 30개
+curl localhost:8080/api/admin/topics/lab.basic                       # 파티션별 offset
+curl localhost:8080/api/admin/groups/group-a                         # 멤버·할당·lag</pre></div>
+  <div class="card"><h3>9. compaction · retention (STEP 9)</h3>
+<pre>curl -X POST "localhost:8080/api/send/lab.compact?key=user-1&amp;value=v1"
+curl -X POST "localhost:8080/api/send/lab.compact?key=user-1&amp;value=v2"
+curl -X POST "localhost:8080/api/send/lab.compact?key=user-1&amp;tombstone=true"
+curl localhost:8080/api/admin/topics/lab.compact/snapshot            # 1~2분 뒤 다시 확인
+curl localhost:8080/api/admin/topics/lab.compact/configs</pre></div>
+  <div class="card"><h3>10. 3브로커 클러스터 (STEP 10)</h3>
+<pre>docker compose down -v
+docker compose -f docker-compose.cluster.yml up -d
+KAFKA_BOOTSTRAP=localhost:9092,localhost:9094,localhost:9095 LAB_REPLICAS=3 ./mvnw spring-boot:run
+curl localhost:8080/api/admin/topics/lab.order    # leader / replicas / isr
+docker stop kafka-3                               # isr 변화 관찰</pre></div>
+  <div class="card"><h3>12~13. 주문 시나리오 + Outbox (STEP 12~13)</h3>
+<pre>curl -X POST localhost:8080/api/shop/orders -H 'Content-Type: application/json' \
+  -d '{"customerId":"c1","amount":5000}'
+curl localhost:8080/api/shop/orders ; curl localhost:8080/api/events
+curl localhost:8080/api/shop/outbox
+curl -X POST localhost:8080/api/shop/outbox/2/resend     # 중복 전달 → DUPLICATE_SKIPPED
+# DB 보기: http://localhost:8080/h2-console  (jdbc:h2:mem:shop / sa / 비밀번호 없음)</pre></div>
   <div class="card"><h3>🎯 직접 해볼 과제</h3>
     <ul><li>앱을 2개 띄워(<code>--server.port=8081</code>) group-a 리밸런싱 관찰</li>
     <li>key 없이 보냈을 때 파티션 분포 vs key 있을 때 비교</li>
@@ -289,17 +396,51 @@ curl localhost:8080/api/events   # RETRY_TRY ×3 → RETRY_DLT
    ============================================================ */
 const UPDATED = "2026-12-21";
 const STEPS = [
-  {t:"STEP 0. 프로젝트 세팅", d:"Spring Boot + spring-kafka, docker-compose(KRaft), application.yml", s:"done"},
-  {t:"STEP 1. 기본 Producer / Consumer", d:"KafkaTemplate 으로 문자열 전송, @KafkaListener 로 수신", s:"done"},
-  {t:"STEP 2. JSON 메시지 + Key 파티셔닝", d:"Order 객체 직렬화, customerId key → 같은 파티션", s:"done"},
-  {t:"STEP 3. Consumer Group", d:"group-a(동시성 3) vs group-b 비교", s:"done"},
-  {t:"STEP 4. 에러 처리 · 재시도 · DLT", d:"DefaultErrorHandler + DeadLetterPublishingRecoverer", s:"done"},
-  {t:"STEP 5. 트랜잭션 / read_committed", d:"transactional producer, 롤백 시 컨슈머에게 안 보임", s:"done"},
-  {t:"STEP 6. 수동 커밋 & 배치 리스너", d:"AckMode.MANUAL + nack, List 로 배치 수신", s:"done"},
-  {t:"STEP 7. 재시도 토픽 (@RetryableTopic)", d:"논블로킹 재시도 → retry 토픽 → DLT", s:"done"},
-  {t:"STEP 8. Kafka Streams 맛보기", d:"집계/윈도우", s:"todo"},
+  {p:"기본 기능 (완료)", t:"STEP 0. 프로젝트 세팅", d:"Spring Boot + spring-kafka, docker-compose(KRaft)", s:"done"},
+  {p:"기본 기능 (완료)", t:"STEP 1. 기본 Producer / Consumer", d:"KafkaTemplate, @KafkaListener", s:"done"},
+  {p:"기본 기능 (완료)", t:"STEP 2. JSON 메시지 + Key 파티셔닝", d:"customerId key → 같은 파티션", s:"done"},
+  {p:"기본 기능 (완료)", t:"STEP 3. Consumer Group", d:"group-a(동시성 3) vs group-b", s:"done"},
+  {p:"기본 기능 (완료)", t:"STEP 4. 에러 처리 · 재시도 · DLT", d:"DefaultErrorHandler + DeadLetterPublishingRecoverer", s:"done"},
+  {p:"기본 기능 (완료)", t:"STEP 5. 트랜잭션 / read_committed", d:"롤백 시 컨슈머에게 안 보임", s:"done"},
+  {p:"기본 기능 (완료)", t:"STEP 6. 수동 커밋 & 배치 리스너", d:"AckMode.MANUAL + nack, List 수신", s:"done"},
+  {p:"기본 기능 (완료)", t:"STEP 7. @RetryableTopic", d:"논블로킹 재시도 → retry 토픽 → DLT", s:"done"},
+  {p:"① 관찰 — 움직이는 걸 보며 개념 굳히기", t:"STEP 8. 관찰 도구 + 실험", d:"/api/admin/* 로 파티션·오프셋·lag·그룹 상태 조회. 실험 4종은 직접 해보기 → 🧪 실험 탭", s:"wip"},
+  {p:"② 기초 보강", t:"STEP 9. 보관 정책 · compaction", d:"lab.compact(cleanup.policy=compact), lab.retention(60초), tombstone, snapshot API", s:"done"},
+  {p:"② 기초 보강", t:"STEP 10. 복제 · ISR · 리더 선출", d:"docker-compose.cluster.yml (3브로커), LAB_REPLICAS — ⚠ 로컬 Docker 실행 검증 필요", s:"wip"},
+  {p:"② 기초 보강", t:"STEP 11. 스키마 변경 · poison pill", d:"필드 추가/누락 호환성, 깨진 JSON → 바로 DLT(byte[] 원본 보존)", s:"done"},
+  {p:"③ 미니 시나리오", t:"STEP 12. 주문 → 결제 → 알림", d:"서비스별 컨슈머 그룹, 이벤트 체인, JPA(H2)", s:"done"},
+  {p:"③ 미니 시나리오", t:"STEP 13. Outbox 패턴 + 멱등 컨슈머", d:"DB 트랜잭션에 이벤트 기록 → 릴레이 발행, 중복 전달 시 한 번만 처리", s:"done"},
+  {p:"선택", t:"STEP 14. Kafka Streams", d:"이벤트 집계/윈도우", s:"todo"},
+  {p:"선택", t:"STEP 15. Dockerfile + GitHub Actions", d:"학습 목적과는 거리가 있어 후순위", s:"todo"},
+];
+const EXPERIMENTS = [
+  {step:8, id:"e1", t:"key 없음 vs key 고정 전송 후 파티션 분포 비교", c:'POST /api/send/lab.basic?count=30&keys=0  →  GET /api/admin/topics/lab.basic'},
+  {step:8, id:"e2", t:"앱을 2개 띄워 group-a 리밸런싱 관찰 (파티션 3개 < 컨슈머 6개)", c:'GET /api/admin/groups/group-a  (--server.port=8081 로 2번째 앱)'},
+  {step:8, id:"e3", t:"앱을 끄고 메시지를 쌓은 뒤 켜서 lag 이 줄어드는 것 확인", c:'GET /api/admin/groups/group-b'},
+  {step:8, id:"e4", t:"ack.acknowledge() 를 빼고 재시작 → 같은 메시지 재처리 확인", c:'ManualAckConsumer 수정 후 POST /api/manual?message=hello'},
+  {step:9, id:"e5", t:"compaction: 같은 key 여러 번 전송 → 1~2분 뒤 snapshot 에서 옛 값 사라짐", c:'POST /api/send/lab.compact?key=user-1&value=v1  →  GET /api/admin/topics/lab.compact/snapshot'},
+  {step:9, id:"e6", t:"tombstone(null) 전송 후 key 가 사라지는지 확인", c:'POST /api/send/lab.compact?key=user-1&tombstone=true'},
+  {step:9, id:"e7", t:"retention: 2~3분 뒤 beginOffset 이 증가(오래된 메시지 삭제)", c:'POST /api/send/lab.retention?count=10  →  GET /api/admin/topics/lab.retention'},
+  {step:10, id:"e8", t:"3브로커 기동 후 파티션별 leader / replicas / isr 확인", c:'docker compose -f docker-compose.cluster.yml up -d'},
+  {step:10, id:"e9", t:"브로커 1대 stop → isr 변화 + 전송은 계속 성공", c:'docker stop kafka-3'},
+  {step:10, id:"e10", t:"브로커 2대 stop → acks=all 전송 실패(NotEnoughReplicas) 확인", c:'docker stop kafka-2 kafka-3'},
+  {step:11, id:"e11", t:"필드 추가(coupon) / 필드 누락 JSON 이 어떻게 소비되는지 확인", c:'Kafka UI → lab.order → Produce Message'},
+  {step:11, id:"e12", t:"깨진 JSON(not-json{{) → DLT 에 원본이 도착하는지 확인", c:'GET /api/events  (DLT payload=...)'},
+  {step:12, id:"e13", t:"주문 생성 → PLACED → PAID, 한도 초과 주문 → PAYMENT_FAILED", c:'POST /api/shop/orders  →  GET /api/shop/orders'},
+  {step:13, id:"e14", t:"outbox 이벤트 resend → DUPLICATE_SKIPPED, 알림은 1번만", c:'POST /api/shop/outbox/{id}/resend'},
+  {step:13, id:"e15", t:"place() 를 직접 kafkaTemplate.send 방식으로 바꿔 DB/Kafka 불일치 재현", c:'ShopService 수정 실험 → Outbox 가 왜 필요한지 체감'},
 ];
 const CHANGES = [
+  {date:"2026-12-26", title:"로드맵 재편: 관찰 → 기초 보강 → 미니 시나리오 (STEP 8~13)", items:[
+    ["chg","로드맵을 ①관찰 ②기초 보강 ③미니 시나리오 단계로 재구성, 🧪 실험 체크리스트 탭 추가 (진행 상태는 브라우저에 저장)"],
+    ["add","STEP 8: AdminService + /api/admin/* (파티션·오프셋·lag·그룹 멤버·토픽 설정·snapshot), POST /api/send/{topic} 범용 전송"],
+    ["add","STEP 9: lab.compact(compaction), lab.retention(60초 보관) 토픽, tombstone 전송 지원"],
+    ["add","STEP 10: docker-compose.cluster.yml (3브로커 KRaft, min.insync=2), LAB_REPLICAS 로 복제계수 설정 — Docker 실행 검증은 아직"],
+    ["chg","STEP 11: DLT 리코버리를 byte[]/Object 템플릿으로 분리 → 깨진 JSON(poison pill)도 원본 그대로 DLT 로 이동, DLT 리스너는 byte[] 수신"],
+    ["add","STEP 12~13: scenario 패키지 — 주문→결제→알림, JPA(H2) + Outbox 테이블/릴레이(OutboxPublisher), 멱등 컨슈머(ProcessedEvent)"],
+    ["add","테스트 7개 추가 (총 14개 통과): 관찰 API, compaction 설정, 스키마 호환, poison pill, 주문 정상/실패, 중복 전달"],
+    ["doc","docs/EXPERIMENTS.md: 단계별 상세 실험 가이드. docker-compose.yml 에 retention/cleaner 점검 주기 단축 설정"],
+  ]},
   {date:"2026-12-21", title:"Maven Wrapper 추가", items:[
     ["add","mvnw / mvnw.cmd : Maven 미설치 환경(Windows)에서도 .\\mvnw.cmd 로 실행 가능"],
     ["doc","README / HANDOVER / 현황판 실습 탭에 mvnw 사용법 추가"],
@@ -330,11 +471,28 @@ document.getElementById("pct").textContent=pct+"%";
 document.getElementById("barfill").style.width=pct+"%";
 document.getElementById("pctText").textContent=`${STEPS.length}단계 중 ${done}단계 완료`;
 const LBL={done:"완료",wip:"진행중",todo:"예정"};
-document.getElementById("steps").innerHTML="<h3>학습 로드맵</h3>"+STEPS.map((s,i)=>
- `<div class="step ${s.s==='todo'?'todo-s':''}"><div class="n">${s.s==='done'?'✓':i}</div><div style="flex:1"><b>${s.t}</b> <span class="pill ${s.s}">${LBL[s.s]}</span><p>${s.d}</p></div></div>`).join("");
+const phases=[...new Set(STEPS.map(x=>x.p))];
+let idx=-1;
+document.getElementById("steps").innerHTML="<h3>학습 로드맵</h3>"+phases.map(ph=>
+ `<div style="margin:14px 0 2px;font-weight:700;color:var(--blue)">${ph}</div>`+STEPS.filter(x=>x.p===ph).map(x=>{idx++;
+ return `<div class="step ${x.s==='todo'?'todo-s':''}"><div class="n">${x.s==='done'?'✓':idx}</div><div style="flex:1"><b>${x.t}</b> <span class="pill ${x.s}">${LBL[x.s]}</span><p>${x.d}</p></div></div>`}).join("")).join("");
+/* 실험 체크리스트 (localStorage 에 저장) */
+const store=JSON.parse(localStorage.getItem("kafkaLabExp")||"{}");
+function renderExp(){
+  const n=EXPERIMENTS.filter(e=>store[e.id]).length;
+  document.getElementById("expBar").style.width=Math.round(n/EXPERIMENTS.length*100)+"%";
+  document.getElementById("expText").textContent=`직접 해본 실험 ${n} / ${EXPERIMENTS.length}`;
+  document.getElementById("expPct").textContent=`${n}/${EXPERIMENTS.length}`;
+  document.getElementById("expList").innerHTML=[...new Set(EXPERIMENTS.map(e=>e.step))].map(st=>{
+    const stp=STEPS.find(x=>x.t.startsWith("STEP "+st+"."));
+    return `<div class="card"><h3>${stp?stp.t:"STEP "+st}</h3>`+EXPERIMENTS.filter(e=>e.step===st).map(e=>
+     `<label style="display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line);cursor:pointer"><input type="checkbox" data-id="${e.id}" ${store[e.id]?"checked":""} style="margin-top:5px"><span><b style="${store[e.id]?"text-decoration:line-through;color:var(--mute)":""}">${e.t}</b><br><code>${e.c}</code></span></label>`).join("")+`</div>`}).join("");
+}
+document.getElementById("expList").addEventListener("change",e=>{if(e.target.dataset.id){store[e.target.dataset.id]=e.target.checked;localStorage.setItem("kafkaLabExp",JSON.stringify(store));renderExp()}});
+renderExp();
 document.getElementById("changelog").innerHTML=CHANGES.map(c=>
  `<div class="log"><time>${c.date}</time><h3 style="margin:2px 0">${c.title}</h3><ul>${c.items.map(([k,t])=>`<li><span class="tag ${TAGS[k][1]}">${TAGS[k][0]}</span>${t}</li>`).join("")}</ul></div>`).join("");
-const TABS=[["status","📊 현황"],["arch","🗺️ 구조도"],["concepts","🧠 핵심 요약"],["practice","⌨️ 실습"],["changes","📝 변경 이력"]];
+const TABS=[["status","📊 현황"],["exp","🧪 실험"],["arch","🗺️ 구조도"],["concepts","🧠 핵심 요약"],["practice","⌨️ 실습"],["changes","📝 변경 이력"]];
 const nav=document.getElementById("nav");
 nav.innerHTML=TABS.map(([id,l])=>`<button data-id="${id}">${l}</button>`).join("");
 function show(id){document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id===id));nav.querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.id===id));location.hash=id}
