@@ -19,6 +19,9 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # 학습용: retention/compaction 결과를 빨리 보려고 점검 주기를 짧게 (기본 5분/15초)
+      KAFKA_LOG_RETENTION_CHECK_INTERVAL_MS: 10000
+      KAFKA_LOG_CLEANER_BACKOFF_MS: 5000
   kafka-ui:
     image: provectuslabs/kafka-ui:latest
     container_name: kafka-ui

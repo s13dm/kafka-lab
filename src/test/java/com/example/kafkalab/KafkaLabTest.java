@@ -14,9 +14,17 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.kafka.test.context.EmbeddedKafka;
+import org.springframework.test.annotation.DirtiesContext;
+import com.example.kafkalab.admin.AdminService;
+import java.util.Map;
+import org.apache.kafka.common.serialization.StringSerializer;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 
 /** 임베디드 Kafka 로 Docker 없이 전체 흐름 검증 */
-@SpringBootTest(properties = "spring.kafka.bootstrap-servers=${spring.embedded.kafka.brokers}")
+@DirtiesContext
+@SpringBootTest(properties = {"spring.kafka.bootstrap-servers=${spring.embedded.kafka.brokers}",
+        "spring.datasource.url=jdbc:h2:mem:lab-${random.uuid}"})
 @EmbeddedKafka(partitions = 3,
         brokerProperties = {"transaction.state.log.replication.factor=1", "transaction.state.log.min.isr=1"},
         topics = {"lab.basic", "lab.order", "lab.order.DLT", "lab.tx", "lab.manual", "lab.batch", "lab.retry"})
@@ -26,7 +34,16 @@ class KafkaLabTest {
     @Autowired OrderProducer orders;
     @Autowired TransferService transfers;
     @Autowired KafkaTemplate<String, Object> template;
+    @Autowired AdminService admin;
     @Autowired EventLog log;
+    @Value("${spring.kafka.bootstrap-servers}") String bootstrap;
+
+    private KafkaTemplate<String, String> rawTemplate() {
+        return new KafkaTemplate<>(new DefaultKafkaProducerFactory<>(Map.of(
+                "bootstrap.servers", bootstrap,
+                "key.serializer", StringSerializer.class,
+                "value.serializer", StringSerializer.class)));
+    }
 
     private boolean has(String type, String text) {
         return log.all().stream().anyMatch(e -> e.type().equals(type) && e.detail().contains(text));
@@ -97,5 +114,45 @@ class KafkaLabTest {
                 assertThat(has("RETRY_DLT", "fail-me")).isTrue());
         assertThat(log.all().stream().filter(e -> e.type().equals("RETRY_TRY")).count()).isEqualTo(3);
         assertThat(has("CONSUMED", "[retry-service] topic=lab.retry value=good-one")).isTrue();
+    }
+
+    @Test
+    void 관찰도구_파티션_오프셋과_그룹_lag을_조회한다() throws Exception {
+        for (int i = 0; i < 6; i++) template.send("lab.basic", "k" + i, "obs-" + i);
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+            var t = admin.topic("lab.basic");
+            assertThat(t.partitions()).hasSize(3);
+            assertThat(t.partitions().stream().mapToLong(AdminService.PartitionView::messages).sum()).isGreaterThanOrEqualTo(6);
+            assertThat(admin.group("group-b").members()).isNotEmpty();
+        });
+    }
+
+    @Test
+    void compaction_토픽은_설정되어있고_스냅샷으로_내용을_볼수있다() throws Exception {
+        assertThat(admin.configs("lab.compact")).containsEntry("cleanup.policy", "compact");
+        assertThat(admin.configs("lab.retention")).containsEntry("retention.ms", "60000");
+        template.send("lab.compact", "user-1", "v1");
+        template.send("lab.compact", "user-1", "v2");
+        template.send("lab.compact", "user-1", null);   // tombstone
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() ->
+                assertThat(admin.snapshot("lab.compact", 100)).hasSize(3)); // 활성 세그먼트는 아직 compaction 전
+    }
+
+    @Test
+    void 스키마가_달라도_필드_추가_누락은_받을수_있다() {
+        var raw = rawTemplate();
+        raw.send("lab.order", "c-raw", "{\"orderId\":\"raw-extra\",\"customerId\":\"c-raw\",\"amount\":7,\"coupon\":\"NEW\"}");
+        raw.send("lab.order", "c-raw", "{\"orderId\":\"raw-missing\",\"customerId\":\"c-raw\"}");
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+            assertThat(has("CONSUMED", "order=raw-extra")).isTrue();            // 모르는 필드는 무시
+            assertThat(has("CONSUMED", "order=raw-missing")).isTrue();          // 없는 필드는 기본값(0)
+        });
+    }
+
+    @Test
+    void 깨진_JSON_poison_pill은_재시도없이_바로_DLT로_간다() {
+        rawTemplate().send("lab.order", "c-poison", "not-json{{");
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() ->
+                assertThat(has("DLT", "not-json{{")).isTrue());
     }
 }
